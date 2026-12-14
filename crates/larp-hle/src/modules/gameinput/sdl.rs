@@ -39,7 +39,7 @@ use super::{
     RIGHT, RIGHT_SHOULDER, RIGHT_STICK, Rumbler, Source, UP, VIEW, X, Y, host, lock,
 };
 
-/// The thread's period. XInput is read at each poll (`super::POLL`, 8 ms);
+/// The thread's period. XInput is read at each poll (`super::POLL`, 2 ms);
 /// a snapshot is at most this much older than SDL's state when a poll
 /// reads it.
 const TICK: Duration = Duration::from_millis(1);

@@ -72,7 +72,7 @@ pub(crate) fn is_mouse_button(vk: u8) -> bool {
     matches!(vk, 1 | 2 | 4..=6)
 }
 
-// Keep down edges separately for the 8 ms pad poll and the title's native
+// Keep down edges separately for the 2 ms pad poll and the title's native
 // vehicle aim update. A release between reads only clears the held bit.
 const PAD_PRESS: u32 = 8;
 const AIM_PRESS: u32 = 16;
@@ -1349,7 +1349,7 @@ fn store() -> Option<&'static LiveStore> {
         .as_ref()
 }
 
-/// Thread-local cached bindings snapshot (never locks `store()` on the 8 ms poll
+/// Thread-local cached bindings snapshot (never locks `store()` on the 2 ms poll
 /// unless the file or in-game controls changed).
 fn load_bindings() -> Option<Arc<Bindings>> {
     let live = store()?;

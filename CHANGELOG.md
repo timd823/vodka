@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - Lower input latency
+
+### Input latency
+- **4× faster input polling:** The GameInput poll thread now reads controllers, keyboard and mouse every **2 ms instead of 8 ms**. The title only ever sees the newest poll, so this cuts the added input delay from up to ~8 ms (≈4 ms on average) to up to ~2 ms (≈1 ms on average) for every press, stick motion and mouse-look movement, with and without Reflex. Applies to XInput, SDL3 and native PlayStation input.
+- **Poll thread priority:** The poll thread runs at `THREAD_PRIORITY_HIGHEST`, so a busy CPU (shader builds, streaming) no longer delays its wake-ups. It runs for microseconds per poll and takes no noticeable time from the game's threads.
+- **Duplicate-input check unchanged:** While Auto PlayStation input checks for duplicate input from remapping software (a PlayStation HID pad beside another host pad), polling keeps the 8 ms cadence that check is tuned for (about 16 ms window), and holds it for 1 s after the check was last active. All other setups get the 2 ms polling.
+- Rumble updates keep their own 8 ms interval; motor changes need no faster delivery.
+
 ## 0.7.3 - Zero-rebuild RTX 40 tile fix, all-RTX DLSS 5, streaming & CPU pacing, unified Linux launcher
 
 **Upgrading from v0.7.2?** Keep your existing shader cache — v0.7.3 preserves all v0.7.2 CPU shader translations and cached pipelines with **zero full shader rebuild** (only the two guarded NVIDIA sun-tile compute pipelines compile once in milliseconds and stay cached).
