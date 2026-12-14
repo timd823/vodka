@@ -28,7 +28,7 @@ pub(super) const DS4_WIDTH: u16 = 1920;
 pub(super) const DS4_HEIGHT: u16 = 943;
 
 /// Virtual D-pad pulse length emitted for a gameplay swipe: long enough to
-/// register at 30 fps (33 ms) across 8 ms polls, short enough to stay a tap.
+/// register at 30 fps (33 ms) across 2 ms polls, short enough to stay a tap.
 pub(super) const PULSE_DURATION: Duration = Duration::from_millis(80);
 
 /// Minimum normalized travel before 1-finger map pan starts (~0.6 mm on DualSense).

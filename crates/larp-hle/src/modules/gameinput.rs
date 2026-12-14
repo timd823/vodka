@@ -90,7 +90,37 @@ const DEVICES: usize = 2;
 
 /// Readings kept per device for next/previous lookups.
 const HISTORY: usize = 32;
-const POLL: Duration = Duration::from_millis(8);
+/// How often the poll thread reads the host. The title only ever sees the
+/// state of the newest poll, so this interval is added to every press and
+/// every mouse or stick motion (half of it on average). 2 ms keeps that
+/// near the host's own report rate without measurable CPU cost.
+const POLL: Duration = Duration::from_millis(2);
+/// The poll interval the Auto PlayStation duplicate check ([`HidPresses`],
+/// [`HostOverlap`]) counts its polls in: two of these (about 16 ms) for a
+/// remapper's copy of a press to show up. Used while that check is active.
+const HID_CHECK_POLL: Duration = Duration::from_millis(8);
+/// How long the poll stays at [`HID_CHECK_POLL`] after the duplicate check
+/// was last active, so a PlayStation pad that pauses its reports does not
+/// shorten the check's window.
+const HID_CHECK_HOLD: Duration = Duration::from_secs(1);
+/// The rumble thread's interval: motor changes need no faster delivery.
+const RUMBLE_POLL: Duration = Duration::from_millis(8);
+
+/// Lifts the poll thread above the title's busy threads, so a loaded CPU
+/// (shader builds, streaming) does not push its 2 ms wake-ups back. The
+/// thread runs for microseconds per poll, so it takes nothing from them.
+fn poll_priority() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+        };
+        // SAFETY: this thread's own pseudo handle.
+        if unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) } == 0 {
+            tracing::debug!("gameinput: poll thread keeps its priority");
+        }
+    }
+}
 
 /// The keyboard's stand-in gamepad (virtual key, button); README lists it.
 /// Sticks: W/A/S/D left, I/J/K/L right; triggers Z and C.
@@ -1646,9 +1676,15 @@ impl Hub {
         std::thread::spawn(move || {
             larp_tracy::thread_name("gameinput: poll");
             super::placement::title_thread();
+            poll_priority();
+            let mut checking_until: Option<Instant> = None;
             loop {
-                std::thread::sleep(POLL);
-                hub.poll(&mut auto, &mut reports);
+                let now = Instant::now();
+                let interval = if checking_until.is_some_and(|until| now < until) { HID_CHECK_POLL } else { POLL };
+                std::thread::sleep(interval);
+                if hub.poll(&mut auto, &mut reports) {
+                    checking_until = Instant::now().checked_add(HID_CHECK_HOLD);
+                }
             }
         });
         std::thread::spawn(move || {
@@ -1656,7 +1692,7 @@ impl Hub {
             let mut last = Feedback::default();
             let mut previous = Vec::new();
             loop {
-                std::thread::sleep(POLL);
+                std::thread::sleep(RUMBLE_POLL);
                 hub.rumble(&mut last, &mut previous);
             }
         });
@@ -1691,7 +1727,9 @@ impl Hub {
     }
 
     /// Reads the host once; device callbacks run on the calling thread.
-    fn poll(&self, auto: &mut AutoHid, reports: &mut Vec<(u64, PadState)>) {
+    /// Returns whether the Auto PlayStation duplicate check is active (a
+    /// HID report beside a host pad), which counts on [`HID_CHECK_POLL`].
+    fn poll(&self, auto: &mut AutoHid, reports: &mut Vec<(u64, PadState)>) -> bool {
         stats::poll_begins();
         let mode = playstation::mode();
         let (mut pads, host_ids, ps_slots, keys, scripted, script_b) = {
@@ -1710,6 +1748,9 @@ impl Hub {
             (pads, host_ids, ps_slots, keys, scripted, script_b)
         };
         auto.sample_into(mode, &pads, &ps_slots, reports, playstation::pads_into);
+        let checking = mode == playstation::Mode::Auto
+            && !reports.is_empty()
+            && pads.iter().any(Option::is_some);
         {
             let mut targets = lock(&self.motor_targets);
             if mode == playstation::Mode::Native {
@@ -1748,6 +1789,7 @@ impl Hub {
         let events = self.state().poll(&self.devices, pad, keys);
         stats::polled();
         self.deliver(events);
+        checking
     }
 
     /// Runs callbacks, never under our lock: they call back into us. One
